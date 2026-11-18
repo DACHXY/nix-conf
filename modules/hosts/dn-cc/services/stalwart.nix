@@ -16,7 +16,7 @@ in
     let
       inherit (lib) getExe concatMapStringsSep;
 
-      package = pkgs.stalwart_1_1;
+      package = pkgs.stalwart_1_2;
       fqdn = mailserver.hostname;
       managementPort = stalwart.managementPort;
       metricsPort = stalwart.metricsPort;
@@ -592,6 +592,10 @@ in
           # Default tracer writes here; directory never existed otherwise.
           LogsDirectory = "stalwart-v1";
           EnvironmentFile = config.sops.templates."stalwart-recovery-admin.env".path;
+          # shortcut: Stalwart 1.2 adds permissions the default roles of an
+          # upgraded store lack; this re-adds them on every start. Remove once
+          # the store has been migrated (or once nixpkgs moves to 1.2 config).
+          Environment = [ "STALWART_UPDATE_ROLE_PERMISSIONS=true" ];
           LoadCredential = [
             "ldap_replicator_password:${config.sops.secrets."openldap/replicatorPassword".path}"
             "cloudflare_dns_token:${config.sops.secrets."cloudflare/stalwartDnsToken".path}"

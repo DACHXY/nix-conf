@@ -16,7 +16,7 @@ in
     let
       inherit (lib) getExe concatMapStringsSep;
 
-      package = pkgs.stalwart_1_1;
+      package = pkgs.stalwart_1_2;
       # Postgres role; the store itself lives in `storeDatabase`, owned by it.
       dbName = "stalwart";
       storeDatabase = "stalwart_v1";
@@ -495,6 +495,10 @@ in
           CacheDirectory = "stalwart";
           LogsDirectory = "stalwart";
           EnvironmentFile = config.sops.templates."stalwart-recovery-admin.env".path;
+          # shortcut: Stalwart 1.2 adds permissions the default roles of an
+          # upgraded store lack; this re-adds them on every start. Remove once
+          # the store has been migrated (or once nixpkgs moves to 1.2 config).
+          Environment = [ "STALWART_UPDATE_ROLE_PERMISSIONS=true" ];
           LoadCredential = [
             "ldap_replicator_password:${config.sops.secrets."openldap/replicatorPassword".path}"
           ];
