@@ -3,7 +3,7 @@
   flake.modules.generic.base =
     { config, pkgs, ... }:
     let
-      defaultSopsFile = ../. + "/modules/hosts/${config.networking.hostName}/secret.yaml";
+      defaultSopsFile = ../../. + "/modules/hosts/${config.networking.hostName}/secret.yaml";
       ageKeyFile = "/var/lib/sops-nix/key.txt";
     in
     {
@@ -54,7 +54,7 @@
   flake.modules.homeManager.base =
     args:
     let
-      defaultSopsFile = ../. + "/modules/hosts/${args.osConfig.networking.hostName}/secret.yaml";
+      defaultSopsFile = ../../. + "/modules/hosts/${args.osConfig.networking.hostName}/secret.yaml";
       ageKeyFile = "/var/lib/sops-nix/key.txt";
     in
     {

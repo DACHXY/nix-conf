@@ -1,4 +1,4 @@
-# Chat with the pi agent from Matrix (see modules/nixosModules/matrix-pi-bot.nix).
+# Chat with the pi agent from Matrix (see modules/nixos/features/matrix-pi-bot.nix).
 #
 # Runs on the workstation because that is where pi, its provider credentials
 # and the git checkouts live — the bot is the same agent, so it must see the

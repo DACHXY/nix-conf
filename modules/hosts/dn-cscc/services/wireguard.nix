@@ -7,7 +7,7 @@ in
     { config, ... }:
     {
       sops.secrets."dn-cscc-key" = {
-        sopsFile = ../../config/wg-cscc.yaml;
+        sopsFile = ../../../config/wg-cscc.yaml;
       };
 
       networking.wireguard.interfaces.wg0 = {

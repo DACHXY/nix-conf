@@ -130,7 +130,7 @@ in
             "nono-opensearch-mcp"
           ];
         };
-        # Attaches to a Zen started with `zen-mcp` (modules/zen-browser.nix),
+        # Attaches to a Zen started with `zen-mcp` (modules/homeManager/zen-browser/),
         # which turns on Marionette + BiDi on the real profile.
         "firefox-devtools" = {
           command = "firefox-devtools-mcp";

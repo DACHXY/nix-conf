@@ -13,7 +13,7 @@
 
       lynxAppImage = pkgs.fetchurl {
         url = "https://github.com/Ka1-S/LYNX-SHARE/releases/download/v0.1.29-alpha/LYNX-0.1.29-alpha-x86_64.AppImage";
-        hash = "sha256-65367bfa8228bcfd0cc5fb6878dbc79a94b6038ceb78fe7fb2e5f396314d6519";
+        hash = "sha256-ZTZ7+oIovP0MxftoeNvHmpS2A4zreP5/suXzljFNZRk=";
       };
 
       lynxLogo = pkgs.fetchurl {

@@ -82,6 +82,13 @@ in
       ];
 
       home-manager.users.${config.my.user.name} = {
+        # `uv` (via uvx opensearch-mcp-server-py) needs ~/.cache/uv to exist:
+        # nono silently drops fs grants for nonexistent paths (landlock needs
+        # an fd), so a wiped uv cache makes the sandbox deny uv creating it
+        # and the MCP server fails to start. xdg.cacheFile works on both
+        # NixOS and darwin (this bundle is imported by dn-notebook too).
+        xdg.cacheFile."uv/.keep".text = "";
+
         programs.claude-code.mcpServers."opensearch-mcp-server" = {
           type = "stdio";
           command = mcpServer.command;

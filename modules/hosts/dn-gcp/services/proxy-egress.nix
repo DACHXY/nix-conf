@@ -11,9 +11,8 @@ in
       services.proxy-egress = {
         enable = true;
         hostname = "px1.${domain}";
-        # No sops key at hand yet, so the password is generated once at first
-        # start into /var/lib/sing-box/danny (read it with sudo, back it up).
-        credentialSource = "generated";
+        # Password lives in secret.yaml under sing-box.danny.
+        credentialSource = "sops";
         users.danny = "sing-box/danny";
       };
     };

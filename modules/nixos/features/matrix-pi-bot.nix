@@ -42,7 +42,7 @@
           "E265"
           "E501"
         ];
-      } (builtins.readFile ../matrix-pi-bot/bot.py);
+      } (builtins.readFile ./matrix-pi-bot/bot.py);
 
       runtimePath = lib.makeBinPath (
         [

@@ -46,10 +46,10 @@ in
       # scroll_left/copy-selection are used by the shared warpd config.
       warpdPatched = pkgs.warpd.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
-          ../patches/warpd-follow-output.patch
-          ../patches/warpd-scroll-horizontal.patch
-          ../patches/warpd-copy-selection.patch
-          ../patches/warpd-layer-surface-destroy-order.patch
+          ../../../patches/warpd-follow-output.patch
+          ../../../patches/warpd-scroll-horizontal.patch
+          ../../../patches/warpd-copy-selection.patch
+          ../../../patches/warpd-layer-surface-destroy-order.patch
         ];
       });
       noctalia = cmd: "spawn noctalia msg ${cmd}";

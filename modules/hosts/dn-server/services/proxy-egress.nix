@@ -14,9 +14,8 @@ in
       services.proxy-egress = {
         enable = true;
         hostname = "px2.${domain}";
-        # Password generated once into /var/lib/sing-box/danny on first start;
-        # switch to credentialSource = "sops" once the FIDO key is back.
-        credentialSource = "generated";
+        # Password lives in secret.yaml under sing-box.danny.
+        credentialSource = "sops";
         users.danny = "sing-box/danny";
       };
     };

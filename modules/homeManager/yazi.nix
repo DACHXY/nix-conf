@@ -24,7 +24,7 @@
         hash = "sha256-Mby185FCJY6nqHcHDQu+D5SLk+wGcyeUHK8yAvrd4TM=";
       };
 
-      md2html = pkgs.callPackage ../scripts/md2html.nix { };
+      md2html = pkgs.callPackage ../../scripts/md2html.nix { };
       pdfNormalize = pkgs.writeShellScriptBin "normalize-pdf" ''
         # Nomalize pdf to A4 size
         for path in "$@"; do

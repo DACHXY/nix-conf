@@ -87,7 +87,7 @@ in
       rebuild = pkgs.writeShellScriptBin "rebuild" ''
         nh os switch . -H "${hostname}" --accept-flake-config $@
       '';
-      goWin = pkgs.callPackage ../scripts/goWin.nix { };
+      goWin = pkgs.callPackage ../../scripts/goWin.nix { };
     in
     {
       environment.systemPackages = with pkgs; [
@@ -186,6 +186,20 @@ in
             set -gx GPG_TTY (tty)
             ${pkgs.gnupg}/bin/gpg-connect-agent updatestartuptty /bye >/dev/null 2>&1
           '';
+          # gpg-agent's SSH support can't learn the client's tty, so pinentry-curses
+          # draws on whichever terminal last ran `updatestartuptty` — with many
+          # panes that's often a hidden one (e.g. under nvim) and ssh appears to hang.
+          # Re-point it at the current terminal right before every interactive ssh.
+          functions.ssh = {
+            wraps = "ssh";
+            body = ''
+              if isatty stdin
+                  set -gx GPG_TTY (tty)
+                  ${pkgs.gnupg}/bin/gpg-connect-agent updatestartuptty /bye >/dev/null 2>&1
+              end
+              command ssh $argv
+            '';
+          };
           plugins = [
             {
               name = "grc";

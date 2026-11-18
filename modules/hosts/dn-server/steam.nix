@@ -290,8 +290,21 @@
         };
       };
 
-      # greetd is started on demand (greeter-control POST /greetd/start), not at boot.
-      systemd.services.greetd.wantedBy = lib.mkForce [ ];
+      # greetd is started on demand (greeter-control POST /greetd/start),
+      # never automatically. Three mechanisms to defeat:
+      #   1. wantedBy on multi-user/graphical (cleared below).
+      #   2. upstream systemd ships graphical.target with a hard
+      #      Wants=display-manager.service, and the nixpkgs greetd module
+      #      aliases greetd.service as display-manager.service — that alias
+      #      is what actually auto-starts greetd at boot, so drop it.
+      #   3. services.greetd.restart defaults to true without initial_session,
+      #      giving Restart=on-success: every gamescope exit respawned a whole
+      #      new session. Only the API may bring it back.
+      systemd.services.greetd = {
+        wantedBy = lib.mkForce [ ];
+        aliases = lib.mkForce [ ];
+      };
+      services.greetd.restart = false;
 
       networking.hosts = {
         "2.19.181.11" = [ "client-download.steampowered.com" ];

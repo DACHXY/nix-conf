@@ -1,7 +1,7 @@
 { lib, inputs, ... }:
 let
   # Same mapping git's includeIf uses (modules/users/danny/git.nix).
-  remoteIdentities = import ./users/danny/_remote-identities.nix;
+  remoteIdentities = import ../users/danny/_remote-identities.nix;
 
   caseArms = builtins.concatStringsSep "" (
     builtins.map (host: ''
