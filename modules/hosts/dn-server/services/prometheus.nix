@@ -1,7 +1,7 @@
 { config, ... }:
 let
   inherit (config.flake.public.config) domain;
-  inherit (config.flake.public.config.machines) dn-cc;
+  inherit (config.flake.public.config.machines) dn-cc gcp;
   inherit (config.flake.public.config.services.prometheus) hostname endpoint;
   inherit (config.flake.public.config.services.stalwart) metricsPort;
 in
@@ -17,6 +17,11 @@ in
         enable = true;
         port = 9000;
         enabledCollectors = [ "systemd" ];
+        # Written by backup-encrypted's ExecStartPost
+        # (services/backup.nix) and read by the "backup" dashboard.
+        extraFlags = [
+          "--collector.textfile.directory=/var/lib/prometheus-node-exporter-textfiles"
+        ];
       };
 
       services.prometheus = {
@@ -32,6 +37,31 @@ in
             static_configs = [
               {
                 targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.node.port}" ];
+                labels = {
+                  machine = "${hostName}";
+                };
+              }
+            ];
+          }
+          {
+            # Backup archive status from the offsite receivers. Both exporters
+            # only serve their textfile (refreshed hourly by
+            # backup-receiver-status on each host) and are scraped over the
+            # same WireGuard paths as the stalwart job: dn-cc via wg2,
+            # dn-gcp via wg0.
+            job_name = "backup";
+            static_configs = [
+              {
+                targets = [ "${dn-cc.ip}:${toString 9000}" ];
+                labels = {
+                  machine = "dn-cc";
+                };
+              }
+              {
+                targets = [ "${gcp.ip}:${toString 9000}" ];
+                labels = {
+                  machine = "dn-gcp";
+                };
               }
             ];
           }

@@ -74,6 +74,14 @@ in
           path = "${stalwartAccountDashboard}/stalwart-account.json";
         }
       ];
+
+      backupDashboard = pkgs.writeTextDir "backups.json" (
+        builtins.toJSON (
+          import ./_grafana/backup.nix {
+            promUid = "prometheus-dn-server";
+          }
+        )
+      );
     in
     {
       sops.secrets = {
@@ -181,6 +189,14 @@ in
             updateIntervalSeconds = 60;
             allowUiUpdates = true;
             options.path = "${stalwartDashboards}";
+          }
+          {
+            name = "Backups";
+            type = "file";
+            disableDeletion = false;
+            updateIntervalSeconds = 60;
+            allowUiUpdates = true;
+            options.path = "${backupDashboard}";
           }
         ];
       };

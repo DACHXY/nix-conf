@@ -56,6 +56,9 @@ in
       ];
       encryptedDir = "/var/backup/encrypted";
       offsiteDir = "/var/lib/backup-offsite";
+      # node_exporter textfile (read by the master-server scrape job). The
+      # dashboard's only source of truth for this host's backup state.
+      textfileDir = "/var/lib/prometheus-node-exporter-textfiles";
 
       # Generates the offsite keypair on first run; the public half has to be
       # pasted into modules/hosts/dn-cc/services/backup-receiver.nix.
@@ -147,6 +150,51 @@ in
           done
         '';
       };
+
+      # Runs as ExecStartPost: a failed backup never refreshes the textfile,
+      # so the ages on the dashboard keep growing instead of lying.
+      backupMetricsScript = pkgs.writeShellApplication {
+        name = "backup-write-metrics";
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.findutils
+          pkgs.util-linux
+        ];
+        text = ''
+          outDir=${encryptedDir}
+          now=$(date +%s)
+          newest=$(find "$outDir" -maxdepth 1 -name '*.tar.age' -printf '%T@\n' \
+            | sort -rn | head -n1 | cut -d. -f1)
+          # Empty before the first successful run.
+          [ -n "$newest" ] || newest=0
+          count=$(find "$outDir" -maxdepth 1 -name '*.tar.age' | wc -l)
+          total=$(du -sb "$outDir" | cut -f1)
+          printf 'backup_last_success_timestamp_seconds %s\nbackup_newest_timestamp_seconds %s\nbackup_archive_count %s\nbackup_total_bytes %s\nbackup_status_last_run_timestamp_seconds %s\nbackup_exfat_mounted %s\n' \
+            "$now" "$newest" "$count" "$total" "$now" \
+            "$(mountpoint -q ${backupPath} && echo 1 || echo 0)" \
+            > ${textfileDir}/backup.prom
+        '';
+      };
+
+      # OnFailure hook: push to ntfy (same secret + basic-auth pattern as
+      # dn-cc's fail2ban action). Requires NTFY_USER in dn-server's "ntfy"
+      # secret; if the var is missing this notify fails silently without
+      # affecting the backup itself.
+      backupNotifyScript = pkgs.writeShellApplication {
+        name = "backup-notify-failure";
+        runtimeInputs = [ pkgs.curl ];
+        text = ''
+          set -o allexport
+          # shellcheck disable=SC1091  # the sops secret only exists at runtime
+          source "${config.sops.secrets."ntfy".path}"
+          set +o allexport
+          curl -sS -u "$NTFY_USER" \
+            -H "Title: backup-encrypted failed on ${config.networking.hostName}" \
+            -H "Tags: warning" \
+            -d "systemctl status backup-encrypted.service" \
+            "${globalConfig.flake.public.config.services.ntfy.endpoint}/backups"
+        '';
+      };
     in
     lib.mkMerge [
       {
@@ -175,22 +223,30 @@ in
         systemd = {
           tmpfiles.rules = [
             "d ${encryptedDir} 0700 root root -"
+            "d ${textfileDir} 0755 root root -"
           ];
 
           services.backup-encrypted = {
             description = "Encrypted backup of the PostgreSQL dumps and Vaultwarden";
+            # Failure notification: the notify unit is a oneshot that only ever
+            # runs when this unit enters the failed state.
+            unitConfig = {
+              OnFailure = [ "backup-encrypted-notify.service" ];
+            };
             serviceConfig = {
               Type = "oneshot";
               StateDirectory = "backup-offsite";
               StateDirectoryMode = "0700";
               ExecStartPre = lib.getExe offsiteKeyScript;
               ExecStart = lib.getExe encryptedBackupScript;
-              # Writable: the archive directory, the exFAT disk and the state
-              # directory (offsite key). The dumps and the Vaultwarden data are
-              # only read.
+              ExecStartPost = lib.getExe backupMetricsScript;
+              # Writable: the archive directory, the exFAT disk, the textfile
+              # directory and the state directory (offsite key). The dumps and
+              # the Vaultwarden data are only read.
               ReadWritePaths = [
                 encryptedDir
                 backupPath
+                textfileDir
               ];
               ProtectSystem = "strict";
               ProtectHome = true;
@@ -203,6 +259,14 @@ in
                 "AF_INET6"
                 "AF_NETLINK"
               ];
+            };
+          };
+
+          services.backup-encrypted-notify = {
+            description = "Push an ntfy notification after backup-encrypted failed";
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = lib.getExe backupNotifyScript;
             };
           };
 

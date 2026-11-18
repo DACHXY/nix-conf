@@ -123,6 +123,54 @@ in
             ];
           }
           {
+            "Backups" = [
+              {
+                "Backup status" = {
+                  icon = "prometheus.svg";
+                  description = "Encrypted backup pipeline health";
+                  href = "${grafana.endpoint}/d/backups";
+                  widgets = [
+                    {
+                      type = "prometheusmetric";
+                      url = prometheus.endpoint;
+                      refreshInterval = 60000;
+                      metrics =
+                        let
+                          newestAge = machine: ''time() - max (backup_newest_timestamp_seconds{machine="${machine}"})'';
+                        in
+                        [
+                          {
+                            label = "dn-server";
+                            query = newestAge "dn-server";
+                            format = {
+                              type = "number";
+                              suffix = " s since newest";
+                            };
+                          }
+                          {
+                            label = "dn-cc";
+                            query = newestAge "dn-cc";
+                            format = {
+                              type = "number";
+                              suffix = " s since newest";
+                            };
+                          }
+                          {
+                            label = "dn-gcp";
+                            query = newestAge "dn-gcp";
+                            format = {
+                              type = "number";
+                              suffix = " s since newest";
+                            };
+                          }
+                        ];
+                    }
+                  ];
+                };
+              }
+            ];
+          }
+          {
             "Monitor" = [
               {
                 "Grafana" = {
