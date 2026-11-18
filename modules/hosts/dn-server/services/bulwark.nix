@@ -5,17 +5,24 @@ let
 in
 {
   configurations.nixos.dn-server.module =
-    { config, ... }:
+    { config, pkgs, ... }:
     let
       jmapHostname = "jmap.${domain}";
     in
     {
       services.bulwark = {
         enable = true;
+        package = pkgs.bulwark_1_22;
         hostname = "127.0.0.1";
         settings = {
           jmapServerUrl = "https://${jmapHostname}";
         };
+      };
+
+      # The module sets no Restart=, so a crash left webmail silently down.
+      systemd.services.bulwark.serviceConfig = {
+        Restart = "on-failure";
+        RestartSec = 5;
       };
 
       services.nginx.virtualHosts."${webmail.hostname}" = {
