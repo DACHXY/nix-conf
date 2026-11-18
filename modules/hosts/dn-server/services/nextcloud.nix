@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, inputs, ... }:
 let
   inherit (config.flake.public.config) domain;
   inherit (config.flake.public.config.services.nextcloud) hostname endpoint;
@@ -22,6 +22,21 @@ let
       vendorHash = "sha256-U3V7RkyoKfdFlgIgkUi7nA1P9N1vXBgwHwCnC13RszQ=";
     });
   };
+
+  # Nextcloud's PHP comes from `pkgs.php84`, i.e. 8.4.27 in the pinned nixpkgs,
+  # which is vulnerable to the 2026-11-19 critical batch (session serializer,
+  # session-file RCE, session use-after-free, engine/date use-after-frees and
+  # PHP-FPM request smuggling). Swap in php84 from the newer pinned
+  # `nixpkgs-php` input instead of bumping the whole flake; extensions
+  # (`pkgs.php84.extensions`) come from the same instance, so the
+  # php-with-extensions env Nextcloud uses stays internally consistent.
+  phpSecurityOverlay = final: prev: {
+    php84 =
+      (import inputs.nixpkgs-php {
+        system = final.stdenv.hostPlatform.system;
+        config = prev.config;
+      }).php84;
+  };
 in
 {
   configurations.nixos.dn-server.module =
@@ -37,8 +52,12 @@ in
       spreedCfg = config.services.nextcloud-spreed-signaling;
     in
     {
-      # Applies to dn-server only: the one host that runs the signaling backend.
-      nixpkgs.overlays = [ signalingOverlay ];
+      # Applies to dn-server only: the one host that runs the signaling backend
+      # and the only host that runs PHP.
+      nixpkgs.overlays = [
+        signalingOverlay
+        phpSecurityOverlay
+      ];
 
       sops.secrets = {
         "nextcloud/smtpPassword" = {

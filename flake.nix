@@ -35,9 +35,21 @@
     # Pinned nixpkgs whose Mesa is 26.2.0. Mesa >= 26.2.3 dropped
     # EGL_EXT_device_query from the glvnd client extension string, which niri's
     # DRM renderer init requires (niri-wm/niri#2687) -> black screen on NVIDIA.
-    # Used only to source `mesa` for hardware.graphics.package (modules/hardware.nix).
+    # Used only to source `mesa` for hardware.graphics.package (modules/nixos/base/hardware.nix).
     nixpkgs-mesa = {
       url = "github:NixOS/nixpkgs/0ae2bc1419c3f345984c2629e72e7a631820fa4d";
+    };
+
+    # Pinned nixpkgs that carries PHP 8.4.28, the 2026-11-19 security release
+    # closing the seven critical CVEs (CVE-2026-115560 / -126714 / -129481 /
+    # -129182 / -129474 / -129289: session serializer, session-file RCE, session
+    # use-after-free, engine and date use-after-frees, PHP-FPM request
+    # smuggling). The pinned nixpkgs still has 8.4.27. Used only to source
+    # `php84` for Nextcloud (modules/hosts/dn-server/services/nextcloud.nix),
+    # the only PHP consumer here. Drop the overlay once `nixpkgs` is past
+    # 8.4.28.
+    nixpkgs-php = {
+      url = "github:NixOS/nixpkgs/5d54be981f3cba8a5482c0e2392c7f9cce139195";
     };
 
     flake-parts = {
