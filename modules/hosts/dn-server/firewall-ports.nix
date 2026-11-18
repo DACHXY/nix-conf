@@ -31,6 +31,7 @@
         7880 # LiveKit
       ];
       globalUDP = [
+        443 # Hysteria 2 (services.proxy-egress); the router must forward it too
         51821 # WireGuard wg0 (dn-cscc)
         51830 # NetBird relay
       ];

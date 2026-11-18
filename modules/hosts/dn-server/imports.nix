@@ -7,6 +7,7 @@
         nixos.server
         nixos.danny
         nixos.danny-acme
+        nixos.proxy-egress
         nixos.nvf
         nixos.punktfunk-server
         generic.dnywe

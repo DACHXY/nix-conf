@@ -39,7 +39,8 @@
           # run the TXT record is verifiably live on brit/jim.ns.cloudflare.com
           # within a second. So skip the checks and wait long enough for
           # Let's Encrypt (which resolves from its own network) to see it.
-          dnsPropagationCheck = false;
+          dnsAuthoritativePropagationCheck = false;
+          dnsRecursivePropagationCheck = false;
           extraLegoFlags = [
             "--dns.propagation.wait"
             "60s"
