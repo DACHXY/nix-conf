@@ -174,6 +174,10 @@
 
               markdown = {
                 enable = true;
+                # marksman (the default) is F# and drags in a from-source
+                # .NET SDK build on aarch64-darwin, which cache.nixos.org
+                # doesn't carry; markdown-oxide is Rust and cached.
+                lsp.servers = lib.mkIf isDarwin [ "markdown-oxide" ];
                 extensions = {
                   render-markdown-nvim.enable = false;
                   markview-nvim = {
