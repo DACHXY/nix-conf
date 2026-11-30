@@ -53,6 +53,10 @@ in
           useACMEHost = domain;
 
           extraConfig = mkBefore ''
+            # Must start defined: an unset variable is "", so the final `= 0`
+            # check never fired and every request got through.
+            set ${accessAllowedVar} ${if limitGeo then "0" else "1"};
+
             ${optionalString limitGeo geoIpConfig}
 
             if ($http_user_agent ~* "GPTBot") {
@@ -75,6 +79,10 @@ in
 
       mkDenyConfig = {
         extraConfig = ''
+          # Must start defined: an unset variable is "", so the final `= 0`
+          # check never fired and every request got through.
+          set ${accessAllowedVar} 0;
+
           if (${ipAllowedVar} = 1) {
             set ${accessAllowedVar} 1;
           }
@@ -95,6 +103,8 @@ in
         in
         {
           extraConfig = ''
+            set ${accessAllowedVar} 0;
+
             if ($request_uri ~ "^(${pathsRegex})") {
               set ${accessAllowedVar} 1;
             }
@@ -205,7 +215,11 @@ in
             limitGeo = true;
           };
 
-          "nextcloud.${domain}" = mkDenyConfig;
+          # Sync clients (desktop, phone, browser extensions) roam between
+          # networks, so allowed countries count as well as allowed IPs.
+          "nextcloud.${domain}" = mkLimitConfig {
+            limitGeo = true;
+          };
           "login.${domain}" = mkDenyConfig;
           "actual.${domain}" = mkDenyConfig;
           "bitwarden.${domain}" = mkDenyConfig;
