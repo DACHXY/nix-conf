@@ -1,7 +1,7 @@
 { ... }:
 {
   flake.modules.darwin.security =
-    { pkgs, ... }:
+    { config, ... }:
     {
       # Touch ID (and Apple Watch) for sudo, plus pam-reattach so it also
       # works inside tmux/screen sessions (e.g. Ghostty + tmux).
@@ -10,10 +10,15 @@
         reattach = true;
       };
 
-      # age-plugin-se: the Secure Enclave identity in
-      # ~/.config/sops/age/keys.txt, so `sops edit` asks for Touch ID
-      # instead of the PicoKey. sops finds the plugin on $PATH, so it has
-      # to be installed here.
-      environment.systemPackages = [ pkgs.age-plugin-se ];
+      # On macOS sops looks for its age identities in
+      # ~/Library/Application Support/sops/age/keys.txt, not ~/.config.
+      # Point it at the XDG copy, which holds the Secure Enclave (Touch ID)
+      # identity from age-plugin-se (installed in modules/nix/nix-sops.nix).
+      home-manager.users.${config.my.user.name} =
+        { config, ... }:
+        {
+          home.file."Library/Application Support/sops/age/keys.txt".source =
+            config.lib.file.mkOutOfStoreSymlink "${config.xdg.configHome}/sops/age/keys.txt";
+        };
     };
 }

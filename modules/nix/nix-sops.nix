@@ -17,9 +17,14 @@
 
       # age-plugin-fido2-hmac: editing secrets uses the admin key on the
       # PicoKey (~/.config/sops/age/keys.txt, sops' default identity path).
+      # age-plugin-se: dn-notebook's Secure Enclave (Touch ID) admin key.
+      # Decrypting with it only works on that Mac, but every host that
+      # edits secrets must encrypt to its age1se1 recipient, which also
+      # needs the plugin on $PATH.
       environment.systemPackages = with pkgs; [
         sops
         age-plugin-fido2-hmac
+        age-plugin-se
       ];
     };
 
