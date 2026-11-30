@@ -50,7 +50,7 @@
       securityModule = "${
         fetchGit {
           url = "${config.flake.public.config.services.forgejo.sshEndpoint}/dachxy/nix-server-security.git";
-          rev = "2febd4b02fec4039d19e1ca50da1c34357eef245";
+          rev = "798638d2f7b6b2bb534545e44a3cfc6c8ac4d50e";
           ref = "main";
         }
       }/default.nix";

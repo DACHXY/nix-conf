@@ -93,6 +93,17 @@ in
           useACMEHost = domain;
 
           extraConfig = mkBefore ''
+            # Must start defined: an unset variable is "", so the final
+            # `= 0` check never fired and geo-limited vhosts let every
+            # country through. Deny by default where the geo limit applies.
+            set ${accessAllowedVar} ${if limitGeo then "0" else "1"};
+
+            # fail2ban bans (services/fail2ban.nix); iptables can't see
+            # clients behind Cloudflare.
+            if ($f2b_banned) {
+              return 403;
+            }
+
             ${optionalString verifyClient ''
               ssl_client_certificate ${cloudflareCert};
               ssl_verify_client on;
@@ -184,6 +195,12 @@ in
           "${domain}" = {
             useACMEHost = domain;
             forceSSL = true;
+
+            extraConfig = ''
+              if ($f2b_banned) {
+                return 403;
+              }
+            '';
 
             locations."/".extraConfig = ''
               return 404;
@@ -318,6 +335,12 @@ in
                 return = "404";
               };
             };
+
+          # ==== Exchange ActiveSync (z-push.nix) ==== #
+          # Only reachable through Cloudflare (origin pull), and only from the
+          # allowed countries / IPs like the other vhosts. Abroad, the phone
+          # gets 403 and stops syncing until it is back.
+          "eas.${domain}" = mkProxyConfig { };
 
           # ==== Matrix ===== #
           "${matrixDomain}" = (mkProxyConfig { limitGeo = false; }) // {
