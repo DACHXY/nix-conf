@@ -17,6 +17,7 @@ in
       inherit (lib) getExe concatMapStringsSep;
 
       package = pkgs.stalwart_1_2;
+      inherit (config.server-rules.extra.dn-cc.stalwart) invalidCertDomains;
       fqdn = mailserver.hostname;
       managementPort = stalwart.managementPort;
       metricsPort = stalwart.metricsPort;
@@ -166,6 +167,15 @@ in
               name = "no-dane";
               dane = "disable";
             };
+            # Retry strategy after a TLS failure: still encrypted, but the
+            # certificate is not checked (Stalwart's built-in `invalid-tls`,
+            # minus DANE like the above). MTA-STS enforce policies keep
+            # overriding allowInvalidCerts, so those domains stay validated.
+            no-dane-invalid-certs = {
+              name = "no-dane-invalid-certs";
+              dane = "disable";
+              allowInvalidCerts = true;
+            };
           };
         }
         {
@@ -247,8 +257,30 @@ in
               };
               "else" = "'mx'";
             };
-            # See MtaTlsStrategy "no-dane" above.
-            tls."else" = "'no-dane'";
+            # See MtaTlsStrategy "no-dane" above. Overriding `tls` also drops
+            # Stalwart's default fallback to `invalid-tls` after a TLS error,
+            # so restore it: otherwise an MX with a wrong-name certificate
+            # never gets mail. Recipient domains already known to have one
+            # (server-rules.extra.dn-cc.stalwart.invalidCertDomains, kept
+            # private) skip the certificate check from the first attempt, so
+            # their mail isn't held until the first retry.
+            tls = {
+              match = lib.listToAttrs (
+                lib.imap0 (i: m: lib.nameValuePair (toString i) m) (
+                  lib.optional (invalidCertDomains != [ ]) {
+                    "if" = lib.concatMapStringsSep " || " (d: "rcpt_domain == '${d}'") invalidCertDomains;
+                    "then" = "'no-dane-invalid-certs'";
+                  }
+                  ++ [
+                    {
+                      "if" = "retry_num > 0 && last_error == 'tls'";
+                      "then" = "'no-dane-invalid-certs'";
+                    }
+                  ]
+                )
+              );
+              "else" = "'no-dane'";
+            };
           };
         }
         {
