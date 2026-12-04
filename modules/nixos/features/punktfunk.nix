@@ -12,14 +12,6 @@ let
         users = [ config.my.user.name ];
         settings = {
           PUNKTFUNK_MGMT_BIND = "0.0.0.0:47990";
-          PUNKTFUNK_COMPOSITOR = "gamescope";
-          PUNKTFUNK_GAMESCOPE_WSI_DISABLE = "1";
-          # Workaround: gamescope hands the host a LINEAR NV12 dmabuf, and the
-          # NV12 zero-copy import repeats the frame horizontally on NVIDIA
-          # (2560x1664 came out as 10 tiles 256px apart). The pitch guard that
-          # would catch this only fires on Intel (pf-capture consume.rs
-          # linear_pitch_rounds), so force the packed-RGB negotiation instead.
-          PUNKTFUNK_PIPEWIRE_NV12 = "0";
         };
       };
 
@@ -51,11 +43,25 @@ in
       imports = [ host ];
       services.punktfunk.host.autoStart = true;
 
-      # The desktop hosts get xdg.portal from their compositor module (niri); this
-      # greetd/gamescope appliance has no such module, so wire it here. GTK is the
-      # generic backend (also serves Steam file pickers). Gamescope capture itself
-      # uses gamescope's own virtual output, not the portal — the host module still
-      # wants a portal configured.
+      # Gamescope only. The desktops leave PUNKTFUNK_COMPOSITOR unset so the
+      # host detects the compositor by itself; a pin also turns session
+      # following off, and Umbriel would no longer be followed.
+      services.punktfunk.host.settings = {
+        PUNKTFUNK_COMPOSITOR = "gamescope";
+        PUNKTFUNK_GAMESCOPE_WSI_DISABLE = "1";
+        # Workaround: gamescope hands the host a LINEAR NV12 dmabuf, and the
+        # NV12 zero-copy import repeats the frame horizontally on NVIDIA
+        # (2560x1664 came out as 10 tiles 256px apart). The pitch guard that
+        # would catch this only fires on Intel (pf-capture consume.rs
+        # linear_pitch_rounds), so force the packed-RGB negotiation instead.
+        PUNKTFUNK_PIPEWIRE_NV12 = "0";
+      };
+
+      # The desktop hosts get xdg.portal from their compositor modules
+      # (niri/umbriel); this greetd/gamescope appliance has no such module, so
+      # wire it here. GTK is the generic backend (also serves Steam file
+      # pickers). Gamescope capture itself uses gamescope's own virtual output,
+      # not the portal — the host module still wants a portal configured.
       xdg.portal = {
         enable = true;
         extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
