@@ -1,0 +1,408 @@
+--- a/input-emulation/src/macos.rs	2026-12-01 12:55:27.805105126 +0800
++++ b/input-emulation/src/macos.rs	2026-12-01 16:04:02.143143960 +0800
+@@ -16,7 +16,7 @@
+ };
+ use keycode::{KeyMap, KeyMapping};
+ use std::cell::Cell;
+-use std::collections::HashSet;
++use std::collections::{HashMap, HashSet};
+ use std::rc::Rc;
+ use std::sync::Arc;
+ use std::time::{Duration, Instant};
+@@ -24,6 +24,11 @@
+ 
+ use super::error::MacOSEmulationCreationError;
+ 
++/// evdev KEY_FN; target of LAN_MOUSE_KEY_REMAP entries like "54:fn"
++const KEY_FN: u32 = 0x1d0;
++/// macOS kVK_Function
++const MAC_KEY_FUNCTION: i64 = 0x3f;
++
+ const DEFAULT_REPEAT_DELAY: Duration = Duration::from_millis(500);
+ const DEFAULT_REPEAT_INTERVAL: Duration = Duration::from_millis(32);
+ const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(500);
+@@ -43,6 +48,22 @@
+     button_click_state: i64,
+     /// current modifier state
+     modifier_state: Rc<Cell<XMods>>,
++    /// evdev key remapping applied to incoming key events
++    /// (LAN_MOUSE_KEY_REMAP="from:to,...", evdev codes or "fn" as target)
++    key_remap: HashMap<u32, u32>,
++    /// modifier bits whose state is derived from `pressed_keys` instead of
++    /// the client's modifier events (those can't tell left from right)
++    remapped_mods: XMods,
++    /// currently pressed keys (after remapping)
++    pressed_keys: HashSet<u32>,
++    /// -1 to reverse scrolling (LAN_MOUSE_INVERT_SCROLL=1); synthesized
++    /// scroll events bypass macOS' natural-scrolling setting
++    scroll_sign: i32,
++    /// a lone tap of this key (evdev code, after remapping) posts a shortcut:
++    /// LAN_MOUSE_TAP="<evdev key>:<mac keycode>:<CGEventFlags>"
++    tap: Option<(u32, CGKeyCode, CGEventFlags)>,
++    /// the tap key is down and no other key was pressed since
++    tap_pending: bool,
+     /// notify to cancel key repeats
+     notify_repeat_task: Arc<Notify>,
+ }
+@@ -74,7 +95,61 @@
+             repeat_task: None,
+             notify_repeat_task: Arc::new(Notify::new()),
+             modifier_state: Rc::new(Cell::new(XMods::empty())),
+-        })
++            key_remap: HashMap::new(),
++            remapped_mods: XMods::empty(),
++            pressed_keys: HashSet::new(),
++            scroll_sign: match std::env::var("LAN_MOUSE_INVERT_SCROLL").as_deref() {
++                Ok("1") => -1,
++                _ => 1,
++            },
++            tap: parse_tap(),
++            tap_pending: false,
++        }
++        .with_key_remap(parse_key_remap()))
++    }
++
++    fn with_key_remap(mut self, key_remap: HashMap<u32, u32>) -> Self {
++        self.remapped_mods = key_remap
++            .iter()
++            .fold(XMods::empty(), |acc, (&f, &t)| acc | modifier_mask(f) | modifier_mask(t));
++        self.key_remap = key_remap;
++        self
++    }
++
++    /// Replace the remapped modifier bits of a client modifier state with the
++    /// ones implied by the keys actually held (after remapping).
++    fn fix_mods(&self, depressed: XMods) -> XMods {
++        let held = self
++            .pressed_keys
++            .iter()
++            .fold(XMods::empty(), |acc, &k| acc | modifier_mask(k));
++        (depressed & !self.remapped_mods) | (held & self.remapped_mods)
++    }
++
++    /// Track lone taps of the tap key; true when one just completed.
++    fn tap_completed(&mut self, key: u32, state: u8) -> bool {
++        match self.tap {
++            Some((tap_key, ..)) if key == tap_key => {
++                if state != 0 {
++                    self.tap_pending = true;
++                    false
++                } else {
++                    std::mem::take(&mut self.tap_pending)
++                }
++            }
++            _ => {
++                if state != 0 {
++                    self.tap_pending = false;
++                }
++                false
++            }
++        }
++    }
++
++    fn post_tap_shortcut(&self) {
++        if let Some((_, code, flags)) = self.tap {
++            shortcut_event(self.event_source.clone(), code, flags);
++        }
+     }
+ 
+     fn get_mouse_location(&self) -> Option<CGPoint> {
+@@ -214,6 +289,140 @@
+     log::trace!("modifiers updated: {depressed:?}");
+ }
+ 
++/// Fn press/release: a FlagsChanged event carrying kVK_Function, like the
++/// one a Mac keyboard's fn/globe key produces.
++fn fn_event(event_source: CGEventSource, depressed: XMods) {
++    let Ok(event) = CGEvent::new(event_source) else {
++        log::warn!("could not create CGEvent");
++        return;
++    };
++    event.set_type(CGEventType::FlagsChanged);
++    event.set_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE, MAC_KEY_FUNCTION);
++    event.set_flags(to_cgevent_flags(depressed));
++    event.post(CGEventTapLocation::HID);
++    log::trace!("fn updated: {depressed:?}");
++}
++
++/// evdev media keys -> NX_KEYTYPE_* (IOKit/hidsystem/ev_keymap.h)
++fn nx_key_type(key: u32) -> Option<i64> {
++    Some(match key {
++        113 => 7,              // KEY_MUTE -> NX_KEYTYPE_MUTE
++        114 => 1,              // KEY_VOLUMEDOWN -> NX_KEYTYPE_SOUND_DOWN
++        115 => 0,              // KEY_VOLUMEUP -> NX_KEYTYPE_SOUND_UP
++        161 => 14,             // KEY_EJECTCD -> NX_KEYTYPE_EJECT
++        163 => 17,             // KEY_NEXTSONG -> NX_KEYTYPE_NEXT
++        164 | 200 | 201 => 16, // KEY_PLAYPAUSE / KEY_PLAYCD / KEY_PAUSECD -> NX_KEYTYPE_PLAY
++        165 => 18,             // KEY_PREVIOUSSONG -> NX_KEYTYPE_PREVIOUS
++        224 => 3,              // KEY_BRIGHTNESSDOWN -> NX_KEYTYPE_BRIGHTNESS_DOWN
++        225 => 2,              // KEY_BRIGHTNESSUP -> NX_KEYTYPE_BRIGHTNESS_UP
++        _ => return None,
++    })
++}
++
++/// NSSystemDefined (subtype 8, "aux control button") events, which is what
++/// a Mac keyboard's media keys produce. core-graphics can't build these, so
++/// go through NSEvent via the Objective-C runtime.
++mod media {
++    use core_graphics::display::CGPoint;
++    use std::ffi::{c_char, c_void};
++
++    type Id = *mut c_void;
++    type Sel = *mut c_void;
++
++    #[link(name = "objc")]
++    extern "C" {
++        fn objc_getClass(name: *const c_char) -> Id;
++        fn sel_registerName(name: *const c_char) -> Sel;
++        fn objc_msgSend();
++        fn objc_autoreleasePoolPush() -> *mut c_void;
++        fn objc_autoreleasePoolPop(pool: *mut c_void);
++    }
++
++    #[link(name = "AppKit", kind = "framework")]
++    extern "C" {}
++
++    #[link(name = "CoreGraphics", kind = "framework")]
++    extern "C" {
++        fn CGEventPost(tap: u32, event: *mut c_void);
++    }
++
++    const NS_EVENT_TYPE_SYSTEM_DEFINED: u64 = 14;
++    const NX_SUBTYPE_AUX_CONTROL_BUTTONS: i16 = 8;
++    const CG_HID_EVENT_TAP: u32 = 0;
++
++    pub(super) fn post(key_type: i64, down: bool) {
++        // NX_KEYDOWN / NX_KEYUP
++        let state: i64 = if down { 0xa } else { 0xb };
++        unsafe {
++            let pool = objc_autoreleasePoolPush();
++            let msg = objc_msgSend as unsafe extern "C" fn();
++            #[allow(clippy::type_complexity)]
++            let other_event: unsafe extern "C" fn(
++                Id, Sel, u64, CGPoint, u64, f64, i64, Id, i16, i64, i64,
++            ) -> Id = std::mem::transmute(msg);
++            let cg_event: unsafe extern "C" fn(Id, Sel) -> *mut c_void = std::mem::transmute(msg);
++            let event = other_event(
++                objc_getClass(c"NSEvent".as_ptr()),
++                sel_registerName(
++                    c"otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"
++                        .as_ptr(),
++                ),
++                NS_EVENT_TYPE_SYSTEM_DEFINED,
++                CGPoint::new(0.0, 0.0),
++                (state << 8) as u64,
++                0.0,
++                0,
++                std::ptr::null_mut(),
++                NX_SUBTYPE_AUX_CONTROL_BUTTONS,
++                (key_type << 16) | (state << 8),
++                -1,
++            );
++            if event.is_null() {
++                log::warn!("could not create media key event");
++            } else {
++                let cg = cg_event(event, sel_registerName(c"CGEvent".as_ptr()));
++                if !cg.is_null() {
++                    CGEventPost(CG_HID_EVENT_TAP, cg);
++                }
++            }
++            objc_autoreleasePoolPop(pool);
++        }
++        log::trace!("media key {key_type} down={down}");
++    }
++}
++
++/// Press and release `key` with exactly `flags` held.
++fn shortcut_event(event_source: CGEventSource, key: CGKeyCode, flags: CGEventFlags) {
++    for down in [true, false] {
++        let Ok(event) = CGEvent::new_keyboard_event(event_source.clone(), key, down) else {
++            log::warn!("unable to create key event");
++            return;
++        };
++        event.set_flags(flags);
++        event.post(CGEventTapLocation::HID);
++    }
++    log::debug!("tap: posted key {key} with {flags:?}");
++}
++
++fn parse_tap() -> Option<(u32, CGKeyCode, CGEventFlags)> {
++    let spec = std::env::var("LAN_MOUSE_TAP").ok()?;
++    let mut parts = spec.split(':').map(str::trim);
++    let parsed = (|| {
++        let key = match parts.next()? {
++            "fn" => KEY_FN,
++            k => k.parse().ok()?,
++        };
++        let code = parts.next()?.parse().ok()?;
++        let flags = CGEventFlags::from_bits_truncate(parts.next()?.parse().ok()?);
++        parts.next().is_none().then_some((key, code, flags))
++    })();
++    if parsed.is_none() {
++        log::warn!("LAN_MOUSE_TAP: ignoring invalid value {spec:?}");
++    }
++    log::info!("tap: {parsed:?}");
++    parsed
++}
++
+ fn get_display_at_point(x: CGFloat, y: CGFloat) -> Option<CGDirectDisplayID> {
+     let mut displays: [CGDirectDisplayID; 16] = [0; 16];
+     let mut display_count: u32 = 0;
+@@ -420,7 +629,7 @@
+                         axis,
+                         value,
+                     } => {
+-                        let value = value as i32;
++                        let value = value as i32 * self.scroll_sign;
+                         let (count, wheel1, wheel2, wheel3) = match axis {
+                             0 => (1, value, 0, 0), // 0 = vertical => 1 scroll wheel device (y axis)
+                             1 => (2, 0, value, 0), // 1 = horizontal => 2 scroll wheel devices (y, x) -> (0, x)
+@@ -446,6 +655,7 @@
+                         event.post(CGEventTapLocation::HID);
+                     }
+                     PointerEvent::AxisDiscrete120 { axis, value } => {
++                        let value = value * self.scroll_sign;
+                         const LINES_PER_STEP: i32 = 3;
+                         let (count, wheel1, wheel2, wheel3) = match axis {
+                             0 => (1, value / (120 / LINES_PER_STEP), 0, 0), // 0 = vertical => 1 scroll wheel device (y axis)
+@@ -484,6 +694,27 @@
+                     key,
+                     state,
+                 } => {
++                    let key = self.key_remap.get(&key).copied().unwrap_or(key);
++                    if state == 0 {
++                        self.pressed_keys.remove(&key);
++                    } else {
++                        self.pressed_keys.insert(key);
++                    }
++                    let tapped = self.tap_completed(key, state);
++                    if let Some(key_type) = nx_key_type(key) {
++                        // media keys are system-defined events on macOS, not key codes
++                        media::post(key_type, state != 0);
++                        return Ok(());
++                    }
++                    if key == KEY_FN {
++                        // not in the keycode table: only a modifier
++                        update_modifiers(&self.modifier_state, key, state);
++                        fn_event(self.event_source.clone(), self.modifier_state.get());
++                        if tapped {
++                            self.post_tap_shortcut();
++                        }
++                        return Ok(());
++                    }
+                     let code = match KeyMap::from_key_mapping(KeyMapping::Evdev(key as u16)) {
+                         Ok(k) => k.mac as CGKeyCode,
+                         Err(_) => {
+@@ -500,6 +731,10 @@
+                         1 => self.spawn_repeat_task(code).await,
+                         _ => self.cancel_repeat_task().await,
+                     }
++                    // after the key's own release, so its modifier is up
++                    if tapped {
++                        self.post_tap_shortcut();
++                    }
+                 }
+                 KeyboardEvent::Modifiers {
+                     depressed,
+@@ -507,6 +742,9 @@
+                     locked,
+                     group,
+                 } => {
++                    let depressed = self
++                        .fix_mods(XMods::from_bits(depressed).unwrap_or_default())
++                        .bits();
+                     set_modifiers(&self.modifier_state, depressed, latched, locked, group);
+                     modifier_event(self.event_source.clone(), self.modifier_state.get());
+                 }
+@@ -523,30 +761,59 @@
+     async fn terminate(&mut self) {}
+ }
+ 
++fn parse_key_remap() -> HashMap<u32, u32> {
++    let Ok(spec) = std::env::var("LAN_MOUSE_KEY_REMAP") else {
++        return HashMap::new();
++    };
++    let code = |s: &str| match s.trim() {
++        "fn" => Some(KEY_FN),
++        s => s.parse().ok(),
++    };
++    let map: HashMap<u32, u32> = spec
++        .split(',')
++        .filter(|s| !s.trim().is_empty())
++        .filter_map(|pair| {
++            let parsed = pair
++                .split_once(':')
++                .and_then(|(f, t)| Some((code(f)?, code(t)?)));
++            if parsed.is_none() {
++                log::warn!("LAN_MOUSE_KEY_REMAP: ignoring invalid entry {pair:?}");
++            }
++            parsed
++        })
++        .collect();
++    log::info!("key remap: {map:?}");
++    map
++}
++
++/// Modifier bit of an evdev key (Fn uses the otherwise unused Mod3).
++fn modifier_mask(key: u32) -> XMods {
++    if key == KEY_FN {
++        return XMods::Mod3Mask;
++    }
++    match scancode::Linux::try_from(key) {
++        Ok(scancode::Linux::KeyLeftShift | scancode::Linux::KeyRightShift) => XMods::ShiftMask,
++        Ok(scancode::Linux::KeyCapsLock) => XMods::LockMask,
++        Ok(scancode::Linux::KeyLeftCtrl | scancode::Linux::KeyRightCtrl) => XMods::ControlMask,
++        Ok(scancode::Linux::KeyLeftAlt | scancode::Linux::KeyRightalt) => XMods::Mod1Mask,
++        Ok(scancode::Linux::KeyLeftMeta | scancode::Linux::KeyRightmeta) => XMods::Mod4Mask,
++        _ => XMods::empty(),
++    }
++}
++
+ fn update_modifiers(modifiers: &Cell<XMods>, key: u32, state: u8) -> bool {
+-    if let Ok(key) = scancode::Linux::try_from(key) {
+-        let mask = match key {
+-            scancode::Linux::KeyLeftShift | scancode::Linux::KeyRightShift => XMods::ShiftMask,
+-            scancode::Linux::KeyCapsLock => XMods::LockMask,
+-            scancode::Linux::KeyLeftCtrl | scancode::Linux::KeyRightCtrl => XMods::ControlMask,
+-            scancode::Linux::KeyLeftAlt | scancode::Linux::KeyRightalt => XMods::Mod1Mask,
+-            scancode::Linux::KeyLeftMeta | scancode::Linux::KeyRightmeta => XMods::Mod4Mask,
+-            _ => XMods::empty(),
+-        };
+-        // unchanged
+-        if mask.is_empty() {
+-            return false;
+-        }
+-        let mut mods = modifiers.get();
+-        match state {
+-            1 => mods.insert(mask),
+-            _ => mods.remove(mask),
+-        }
+-        modifiers.set(mods);
+-        true
+-    } else {
+-        false
++    let mask = modifier_mask(key);
++    // unchanged
++    if mask.is_empty() {
++        return false;
++    }
++    let mut mods = modifiers.get();
++    match state {
++        1 => mods.insert(mask),
++        _ => mods.remove(mask),
+     }
++    modifiers.set(mods);
++    true
+ }
+ 
+ fn set_modifiers(
+@@ -582,6 +849,9 @@
+     if depressed.contains(XMods::Mod4Mask) {
+         flags |= CGEventFlags::CGEventFlagCommand;
+     }
++    if depressed.contains(XMods::Mod3Mask) {
++        flags |= CGEventFlags::CGEventFlagSecondaryFn;
++    }
+     flags
+ }
+ 

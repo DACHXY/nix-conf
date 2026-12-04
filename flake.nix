@@ -52,6 +52,15 @@
       url = "github:NixOS/nixpkgs/5d54be981f3cba8a5482c0e2392c7f9cce139195";
     };
 
+    # Pinned nixpkgs for lan-mouse (modules/networking/lan-mouse.nix). macOS
+    # ties the Accessibility grant to the exact binary, so any rebuild of
+    # lan-mouse (new version, new rustc, new deps) means re-granting it on
+    # dn-notebook, and the local macOS patch may stop applying. Bump this
+    # rev deliberately, then re-grant.
+    nixpkgs-lan-mouse = {
+      url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
+    };
+
     flake-parts = {
       url = "github:hercules-ci/flake-parts";
       inputs.nixpkgs-lib.follows = "nixpkgs";

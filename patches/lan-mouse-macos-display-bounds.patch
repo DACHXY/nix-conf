@@ -1,0 +1,74 @@
+--- a/input-capture/src/macos.rs	2026-12-02 11:54:55.467344128 +0800
++++ b/input-capture/src/macos.rs	2026-12-02 11:55:06.929187086 +0800
+@@ -58,6 +58,8 @@
+     bounds: Bounds,
+     /// current state of modifier keys
+     modifier_state: XMods,
++    /// when `bounds` was last refreshed by `crossed`
++    bounds_refreshed: Option<std::time::Instant>,
+ }
+ 
+ #[derive(Debug)]
+@@ -78,12 +80,25 @@
+             enter_position: None,
+             bounds: Bounds::default(),
+             modifier_state: Default::default(),
++            bounds_refreshed: None,
+         };
+         res.update_bounds()?;
+         Ok(res)
+     }
+ 
+     fn crossed(&mut self, event: &CGEvent) -> Option<Position> {
++        // The display reconfiguration callback does not reliably fire
++        // (e.g. closing the lid of a MacBook), so re-read the display
++        // geometry here as well, at most twice a second.
++        if self
++            .bounds_refreshed
++            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(500))
++        {
++            self.bounds_refreshed = Some(std::time::Instant::now());
++            if let Err(e) = self.update_bounds() {
++                log::warn!("failed to refresh display bounds: {e}");
++            }
++        }
+         let location = event.location();
+         let relative_x = event.get_double_value_field(EventField::MOUSE_EVENT_DELTA_X);
+         let relative_y = event.get_double_value_field(EventField::MOUSE_EVENT_DELTA_Y);
+@@ -105,13 +120,32 @@
+     fn update_bounds(&mut self) -> Result<(), MacosCaptureCreationError> {
+         let active_ids =
+             CGDisplay::active_displays().map_err(MacosCaptureCreationError::ActiveDisplays)?;
++        if active_ids.is_empty() {
++            return Ok(());
++        }
++        // Start from scratch: folding into the previous bounds would never
++        // shrink them when a display goes away.
++        let mut new = Bounds {
++            xmin: f64::INFINITY,
++            xmax: f64::NEG_INFINITY,
++            ymin: f64::INFINITY,
++            ymax: f64::NEG_INFINITY,
++        };
+         active_ids.iter().for_each(|d| {
+             let bounds = CGDisplay::new(*d).bounds();
+-            self.bounds.xmin = self.bounds.xmin.min(bounds.origin.x);
+-            self.bounds.xmax = self.bounds.xmax.max(bounds.origin.x + bounds.size.width);
+-            self.bounds.ymin = self.bounds.ymin.min(bounds.origin.y);
+-            self.bounds.ymax = self.bounds.ymax.max(bounds.origin.y + bounds.size.height);
++            new.xmin = new.xmin.min(bounds.origin.x);
++            new.xmax = new.xmax.max(bounds.origin.x + bounds.size.width);
++            new.ymin = new.ymin.min(bounds.origin.y);
++            new.ymax = new.ymax.max(bounds.origin.y + bounds.size.height);
+         });
++        if new.xmin != self.bounds.xmin
++            || new.xmax != self.bounds.xmax
++            || new.ymin != self.bounds.ymin
++            || new.ymax != self.bounds.ymax
++        {
++            log::info!("display bounds: {new:?}");
++        }
++        self.bounds = new;
+ 
+         log::debug!("Updated displays bounds: {0:?}", self.bounds);
+         Ok(())

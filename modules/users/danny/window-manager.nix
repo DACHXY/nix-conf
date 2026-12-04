@@ -17,7 +17,14 @@ in
 
       services.keyd = {
         enable = true;
-        keyboards.default.settings.main.capslock = "esc";
+        keyboards.default.settings.main = {
+          capslock = "esc";
+          # keyd folds both Shifts into its `shift` layer and emits LeftShift;
+          # pass RightShift through as itself (still a normal Shift) so the
+          # Mac side can map it to fn (networking/lan-mouse.nix) and a
+          # RightShift tap doesn't trigger fcitx5's LeftShift IM switch.
+          rightshift = "rightshift";
+        };
       };
 
       home-manager.users.${config.my.user.name} =

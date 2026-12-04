@@ -133,6 +133,8 @@
                   "Hotkey/TriggerKeys" = {
                     "0" = "Super+space";
                   };
+                  # lone LeftShift tap; dn-notebook does the same over
+                  # lan-mouse (networking/lan-mouse.nix LAN_MOUSE_TAP)
                   "Hotkey/AltTriggerKeys" = {
                     "0" = "Shift_L";
                   };
