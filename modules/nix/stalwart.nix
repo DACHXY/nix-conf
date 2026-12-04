@@ -67,49 +67,16 @@ in
       let
         # Fixed release, hash-pinned: the server only loads the bundle whose
         # major matches its own (2.x for Stalwart 1.x).
-        webui_2 = mkWebui final "2.1.1" "sha256-LGUPnBVb23tAh8ClXdlPSiEdwLFg9JYRy1rYA4PRsbc=";
+        webui_2 = mkWebui final "2.1.2" "sha256-Z3R6w3eIzemS2wuo7hszzj5W2VZSSrEk03Y41SVmvnA=";
       in
       {
-      stalwart_1_2 = mkStalwart final "1.2.1" "sha256-D74B8LqjB8Pv/sYjoRWXrHiBqx7AbslSX/8lLlIj6j4=";
+      stalwart_1_2 = mkStalwart final "1.2.2" "sha256-LBr8eq+AnslA5/bt+hfSGTrWiT79kaduPV2SOzZlg9I=";
 
       stalwart-webui = webui_2;
 
-      # nixpkgs' stalwart-cli (1.0.13) is one release behind the 1.0.14 used
-      # here, which cannot parse its /api/schema, so the declarative bootstrap
-      # needs this one.
-      stalwart-cli =
-        final.stdenv.mkDerivation
-          {
-            pname = "stalwart-cli";
-            version = "1.0.14";
-
-            src = final.fetchurl {
-              url = "https://github.com/stalwartlabs/cli/releases/download/v1.0.14/stalwart-cli-${target}.tar.xz";
-              hash = "sha256-eFhLI4QisCAae9Ij7ZWzwaf7hzWtP6jIhNgYpm/RvGU=";
-            };
-
-            nativeBuildInputs = [ final.autoPatchelfHook ];
-            buildInputs = [ final.stdenv.cc.cc.lib ];
-
-            dontConfigure = true;
-            dontBuild = true;
-            sourceRoot = "stalwart-cli-${target}";
-
-            installPhase = ''
-              runHook preInstall
-              install -Dm755 stalwart-cli $out/bin/stalwart-cli
-              runHook postInstall
-            '';
-
-            meta = {
-              description = "Command-line client for Stalwart (upstream release binary)";
-              homepage = "https://github.com/stalwartlabs/cli";
-              license = lib.licenses.agpl3Only;
-              mainProgram = "stalwart-cli";
-              platforms = [ "x86_64-linux" ];
-            };
-          };
-
+      # stalwart-cli comes from nixpkgs (2.0.0): it speaks the 1.2.x server's
+      # JMAP schema and its `apply` authenticates with the STALWART_USER /
+      # STALWART_PASSWORD that stalwart-bootstrap.service already exports.
       }
     )
   ];
