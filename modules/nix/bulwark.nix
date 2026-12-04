@@ -56,7 +56,7 @@ in
     (
       final: _prev:
       {
-        bulwark_1_22 = mkBulwark final "1.22.0" "sha256-64G6gi3Gol19iFOEMOMHFF3Lv9cr3he1oepLoUkXNxU=";
+        bulwark_1_22 = mkBulwark final "1.22.2" "sha256-ZGaAS0fhER55IvVZt6qAFS0HlXgYdV2GfkzCvygNE6Y=";
       }
     )
   ];
