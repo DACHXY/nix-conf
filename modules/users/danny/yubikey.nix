@@ -15,6 +15,13 @@
       programs.gnupg.agent = {
         enable = true;
         enableSSHSupport = true;
+        # No OpenPGP-card keys are used, but with scdaemon enabled every ssh
+        # REQUEST_IDENTITIES (ssh-add -l, pam_rssh in sudo) first asks it for
+        # card keys; when pcscd's polkit rule rejects the caller that probe
+        # hangs ~5 s before "No such device", delaying the sudo prompt.
+        # Bare flag: the keyValue generator would write "true", which
+        # gpg-agent rejects ("argument not expected").
+        settings.disable-scdaemon = "";
       };
 
       # `picokey-led [brightness N]`: show the PicoKey's PHY config or dim its
