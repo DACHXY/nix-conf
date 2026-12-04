@@ -256,7 +256,7 @@ in
             layout = "us";
             numlock_toggle = true;
           };
-          focus.follows_mouse = true;
+          focus.follows_mouse = "sloppy";
         };
 
         layout = {

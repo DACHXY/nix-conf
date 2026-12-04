@@ -27,6 +27,24 @@
               anchor = "center";
             };
           }
+          # Zen "Little Zen" mini-browser window: float it centered instead of
+          # tiling it; the suffix is the last title segment so anchor at the end.
+          {
+            match = {
+              app_id = "^zen-twilight$";
+              title = " — Little Zen$";
+            };
+            default_floating = true;
+            default_floating_size_px = {
+              width = 1200;
+              height = 800;
+            };
+            default_position = {
+              x = 0;
+              y = 0;
+              anchor = "center";
+            };
+          }
           # Steam Game Fullscreen
           {
             match = {
