@@ -37,8 +37,8 @@ in
           proxy_set_header X-Forwarded-For $http_x_forwarded_for;
           proxy_set_header X-Forwarded-Proto $scheme;
           proxy_set_header X-Forwarded-Host $host;
-          # /jmap/eventsource/ is a held open stream; nginx's 60s default cut
-          # it, which tolk saw as "unexpected EOF during chunk size line".
+          # /jmap/eventsource/ is a held open stream, and ActiveSync Ping is a
+          # long poll (heartbeat up to 59 min); nginx's 60s default cut both.
           proxy_read_timeout 3600s;
           proxy_send_timeout 3600s;
         '';
@@ -370,6 +370,20 @@ in
           };
         }
         {
+          # Native Exchange protocols (MAPI over HTTP, EWS, ActiveSync and
+          # Autodiscover) on the same HTTP listener as JMAP; replaces the
+          # tolk ActiveSync bridge. Off by default, so this is the only switch.
+          "@type" = "update";
+          object = "Exchange";
+          value = {
+            enable = true;
+            # Cloudflare (jmap.${domain} is proxied) drops an idle request at
+            # 100s, so the ActiveSync Ping heartbeat has to answer before that.
+            # Milliseconds, like every Duration here (default 3540000 = 59 min).
+            maxHeartbeat = 90000;
+          };
+        }
+        {
           # /metrics/prometheus is served on every `http` listener, and the
           # management listener below is already bound to 127.0.0.1:30093, so
           # the local Prometheus can scrape it without a dedicated listener or
@@ -569,6 +583,11 @@ in
       services.nginx.virtualHosts."${fqdn}" = {
         forceSSL = true;
         useACMEHost = domain;
+        # nginx's 1m default rejects ActiveSync attachments (Exchange's own
+        # maxRequestSize default is 50 MiB).
+        extraConfig = ''
+          client_max_body_size 50m;
+        '';
         locations."/" = jmapProxy;
       };
 
