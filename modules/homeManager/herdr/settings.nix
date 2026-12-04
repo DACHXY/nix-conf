@@ -67,9 +67,17 @@
             ) | fzf --print-query --header='select a project, or type a git URL to clone [optional folder name]' ) || true
             # Query first, chosen match second; no match means the query is the
             # clone URL.
-            selected=$(printf '%s\n' "$fzf_out" | tail -n +2)
-            [[ -z $selected ]] && selected=$(printf '%s\n' "$fzf_out" | head -n 1)
+            query=$(printf '%s\n' "$fzf_out" | head -n 1)
+            # A `,`-prefixed query never matches: the rest is the workspace and
+            # folder name for a new project under ~/projects.
+            if [[ $query == ,* ]]; then
+              selected=$query
+            else
+              selected=$(printf '%s\n' "$fzf_out" | tail -n +2)
+              [[ -z $selected ]] && selected=$query
+            fi
           fi
+          selected="''${selected#,}"
 
           # A clone-able address clones into ~/projects and falls through to the
           # switch logic; an optional second word names the folder, otherwise the
@@ -324,6 +332,74 @@
         '';
       };
 
+      # `prefix+shift+x`: close the focused workspace and trash its directory
+      # under ~/projects in one step. trash-put (rm is aliased to trash too),
+      # so the delete is recoverable from the trash bin.
+      herdrWorkspaceDelete = pkgs.writeShellApplication {
+        name = "herdr-workspace-delete";
+        runtimeInputs = with pkgs; [
+          coreutils
+          fzf
+          herdr
+          jq
+          trash-cli
+        ];
+        text = ''
+          project_root="$HOME/projects"
+
+          ws=$(herdr workspace list \
+            | jq -r '.result.workspaces[] | select(.focused) | .workspace_id' \
+            | head -n 1)
+          if [[ -z $ws ]]; then
+            echo "herdr-workspace-delete: no focused workspace" >&2
+            exit 1
+          fi
+
+          label=$(herdr workspace list \
+            | jq -r --arg w "$ws" '.result.workspaces[] | select(.workspace_id == $w) | .label')
+          name="$label"
+          if [[ $label =~ ^([0-9]+:)(.+)$ ]]; then
+            name="''${BASH_REMATCH[2]}"
+          fi
+
+          # Same directory pick as herdr-workspace-rename: the focused pane's
+          # cwd, first component below ~/projects, else the label's own name.
+          dir=$(herdr pane list | jq -r --arg w "$ws" '
+            [ .result.panes[] | select(.workspace_id == $w) ]
+            | (map(select(.focused)) + .)[0]
+            | (.foreground_cwd // .cwd // empty)')
+          old=""
+          case "$dir" in
+            "$project_root"/*)
+              rest="''${dir#"$project_root"/}"
+              candidate="''${rest%%/*}"
+              if [[ -d $project_root/$candidate ]]; then
+                old="$candidate"
+              fi
+              ;;
+          esac
+          if [[ -z $old && -d $project_root/$name ]]; then
+            old="$name"
+          fi
+
+          # fzf prints the typed query first: Enter on the prefill confirms,
+          # clearing the line cancels.
+          fzf_out=$(printf '%s\n' "$name" \
+            | fzf --print-query --query "$name" --no-info \
+                --header "close workspace '$name' and trash $project_root/''${old:-none}") || true
+          if [[ -z $(printf '%s\n' "$fzf_out" | head -n 1) ]]; then
+            exit 0
+          fi
+
+          herdr workspace close "$ws" --group
+          echo "workspace closed"
+          if [[ -n $old ]]; then
+            trash-put -- "$project_root/$old"
+            echo "trashed $project_root/$old"
+          fi
+        '';
+      };
+
       # Same role as tmux.nix's `ta`, but for herdr.
       ha = pkgs.writeShellScriptBin "ha" ''
         exec herdr-sessionizer "$@"
@@ -359,6 +435,7 @@
           herdrPaneName
           herdrWorkspaceHistory
           herdrWorkspaceRename
+          herdrWorkspaceDelete
         ];
 
       # Updates pane/tab names right after a command starts and finishes; without

@@ -124,6 +124,14 @@
             width = "60%";
             height = "30%";
           }
+          # Close the focused workspace and trash ~/projects/<name>.
+          {
+            key = "prefix+shift+x";
+            type = "popup";
+            command = "herdr-workspace-delete";
+            width = "60%";
+            height = "30%";
+          }
         ];
       };
     };
