@@ -154,6 +154,9 @@ in
       home.file.".pi/agent/mcp-adapter.json".source = pkgs.writeText "mcp-adapter.json" (
         builtins.toJSON { inherit mcpServers; }
       );
+      home.file.".pi/agent/hermes-memory-config.json".source = pkgs.writeText "hermes-memory-config.json" (
+        builtins.toJSON { reviewEnabled = false; }
+      );
       home.file.".config/mcp/mcp.json".source = pkgs.writeText "mcp.json" (
         builtins.toJSON { inherit mcpServers; }
       );
