@@ -60,6 +60,23 @@
         ];
       };
 
+      # DP-1 (U2724DE) is shared with dn-notebook over USB-C; while the Mac
+      # owns it, only HDMI-A-1 stays on. Selected by `monitor-swap`
+      # (monitor-swap.nix) via `kanshictl switch`.
+      macProfile = {
+        profile.name = "${hostName}-mac";
+        profile.outputs =
+          map (
+            o: if o.criteria == "Dell Inc. DELL U2724DE 4C1XL04" then o // { status = "disable"; } else o
+          ) kanshiPhysicalOutputs
+          ++ [
+            {
+              criteria = virtualOutput.criteria;
+              status = "disable";
+            }
+          ];
+      };
+
       streamProfile = {
         profile.name = "${hostName}-stream";
         profile.outputs = map (o: o // { status = "disable"; }) kanshiPhysicalOutputs ++ [
@@ -134,6 +151,7 @@
           enable = true;
           settings = [
             normalProfile
+            macProfile
             streamProfile
           ];
         };
